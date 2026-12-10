@@ -71,6 +71,9 @@ test('individual staff password and scoped leads; finance and unauthorized edits
     const info=await api(request('state',{cookie}),e);assert.equal(info.status,200);
     const data=await info.json();assert.equal(data.leads.length,1);assert.equal(data.leads[0].id,'lead-'+id);
     assert.equal((await api(request('finance',{cookie}),e)).status,403);
+    assert.equal((await api(request('employees',{cookie,method:'POST',body:{name:'Unauthorized',accessRole:'Salesman'}}),e)).status,403);
+    assert.equal((await api(request('employees/'+id,{cookie,method:'PATCH',body:{name:'Unauthorized'}}),e)).status,403);
+    assert.equal((await api(request('employees/'+id+'/credentials',{cookie,method:'POST',body:{username:'unauthorized',password:'example-password-123'}}),e)).status,403);
     assert.equal((await api(request('employees/admin/access',{cookie,method:'POST',body:{}}),e)).status,403);
     assert.equal((await api(request('leads/lead-'+(id==='sales'?'caller':'sales'),{cookie,method:'PATCH',body:{notes:'not allowed'}}),e)).status,409);
     if(id==='caller')assert.equal((await api(request('leads/lead-caller',{cookie,method:'PATCH',body:{stage:'Won'}}),e)).status,403);
