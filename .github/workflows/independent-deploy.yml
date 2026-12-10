@@ -1,0 +1,44 @@
+name: Independent CRM deployment
+on:
+  push:
+    branches: [independent-hosting]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: node --check independent/worker.mjs && node --check public/app.js
+      - name: Validate deployment configuration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CRM_OWNER_ID: ${{ secrets.CRM_OWNER_ID }}
+          CRM_OWNER_EMAIL: ${{ secrets.CRM_OWNER_EMAIL }}
+          NEON_AUTH_URL: ${{ secrets.NEON_AUTH_URL }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const keys=['CLOUDFLARE_API_TOKEN','CLOUDFLARE_ACCOUNT_ID','DATABASE_URL','CRM_OWNER_ID','CRM_OWNER_EMAIL','NEON_AUTH_URL'];
+          const missing=keys.filter(k=>!process.env[k]);
+          if(missing.length){console.error('Missing repository secrets: '+missing.join(', '));process.exit(1);}
+          const path=process.env.RUNNER_TEMP+'/crm-secrets.json';
+          fs.writeFileSync(path,JSON.stringify(Object.fromEntries(keys.slice(2).map(k=>[k,process.env[k]]))),{mode:0o600});
+          NODE
+      - name: Deploy isolated CRM Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --secrets-file "$RUNNER_TEMP/crm-secrets.json"
+      - name: Remove temporary secret file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/crm-secrets.json"
