@@ -5,8 +5,9 @@ import {adapter} from './postgres.mjs';
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{"Cache-Control":"no-store",...headers}});
 const cookieName="__Host-ke_owner";
 const cookie=(value,age)=>cookieName+"="+encodeURIComponent(value)+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+age;
-const readCookie=req=>{try{return decodeURIComponent(req.headers.get("cookie")?.match(/(?:^|;\\s*)__Host-ke_owner=([^;]+)/)?.[1]||"")}catch{return ""}};
-const ownerEmail=env=>env.CRM_OWNER_EMAIL.trim().toLowerCase();
+const readCookie=req=>{try{return decodeURIComponent(req.headers.get("cookie")?.match(/(?:^|;\s*)__Host-ke_owner=([^;]+)/)?.[1]||"")}catch{return ""}};
+const ownerEmail=()=> "kingdomenterpriseofficial@gmail.com";
+const authBase="https://ep-spring-river-bitklq1k.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 function sameOrigin(req){
   return req.headers.get("origin")===new URL(req.url).origin && req.headers.get("sec-fetch-site")!=="cross-site";
 }
@@ -17,10 +18,10 @@ async function ownerSession(req,sql,env){
   return rows[0]||null;
 }
 async function authPost(env,req,path,body){
-  const target=env.NEON_AUTH_URL.replace(/\/$/,"")+path;
-  const result=await fetch(target,{method:"POST",headers:{"Content-Type":"application/json","Origin":new URL(req.url).origin},body:JSON.stringify(body),redirect:"error"});
+  const target=authBase+path;
+  let result;try{result=await fetch(target,{method:"POST",headers:{"Content-Type":"application/json","Origin":new URL(req.url).origin},body:JSON.stringify(body),redirect:"manual"});}catch(error){console.error("Neon auth network failure",error?.name);return {ok:false,status:503,data:{}};}
   let data={};try{data=await result.json()}catch{}
-  return {ok:result.ok,data};
+  if(!result.ok)console.warn("Neon auth upstream status",result.status);return {ok:result.ok,status:result.status,data};
 }
 const loginPage=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kingdom Enterprises CRM | Owner login</title><link rel="stylesheet" href="/style.css"><script src="/owner-login.js" defer></script></head><body><main class="gate"><div class="mark"><img src="/kingdom-enterprises.webp" alt="Kingdom Enterprises"></div><h1>Owner sign in</h1><p>Use your registered business email to receive a one-time code.</p><form id="send"><label>Email <input name="email" type="email" autocomplete="email" required></label><button class="btn primary">Send code</button></form><form id="verify" hidden><label>Verification code <input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="10"></label><button class="btn primary">Sign in</button></form><p id="message" role="status"></p><a href="/sales">Employee sign in</a></main></body></html>`;
 const loginJs=`let email="";const message=document.getElementById("message");async function post(path,body){const res=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const data=await res.json();if(!res.ok)throw Error(data.error||"Please retry.");return data;}document.getElementById("send").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;try{email=new FormData(e.target).get("email");await post("/owner/send",{email});document.getElementById("verify").hidden=false;message.textContent="Check your email for the verification code."}catch(err){message.textContent=err.message}finally{b.disabled=false}};document.getElementById("verify").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;try{await post("/owner/verify",{email,otp:new FormData(e.target).get("code")});location.replace("/")}catch(err){message.textContent=err.message}finally{b.disabled=false}};`;
@@ -30,8 +31,8 @@ export default {async fetch(req,env){
     if(path==="/health")return json({status:"online",application:"Kingdom CRM independent"});
     if(path==="/owner-login.js")return new Response(loginJs,{headers:{"Content-Type":"text/javascript; charset=utf-8","Cache-Control":"no-store"}});
     if(path==="/owner/login"||path==="/signin-with-chatgpt")return new Response(loginPage,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Content-Security-Policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'"}});
-    if(!env.DATABASE_URL||!env.NEON_AUTH_URL||!env.CRM_OWNER_EMAIL||!env.CRM_OWNER_ID)return json({error:"Deployment configuration incomplete."},503);
-    const sql=neon(env.DATABASE_URL);
+    if(!env.DATABASE_URL||!env.CRM_OWNER_ID)return json({error:"Deployment configuration incomplete."},503);
+    const sql=neon(env.DATABASE_URL.trim());
     if(path.startsWith("/owner/")){
       if(req.method!=="POST"||!sameOrigin(req))return json({error:"Invalid request origin."},403);
       if(path==="/owner/logout"){
@@ -40,13 +41,13 @@ export default {async fetch(req,env){
         return json({ok:true},200,{"Set-Cookie":cookie("",0)});
       }
       if(!["/owner/send","/owner/verify"].includes(path))return json({error:"Not found."},404);
-      const raw=await req.text();if(raw.length>2048)return json({error:"Invalid request."},400);
-      let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid request."},400)}
+      if(!(req.headers.get("content-type")||"").startsWith("application/json"))return json({error:"Send JSON."},415);const raw=await req.text();if(raw.length>2048)return json({error:"Invalid request."},400);
+      let body;try{body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error()}catch{return json({error:"Invalid request."},400)}
       const email=String(body.email||"").trim().toLowerCase();
       if(email!==ownerEmail(env))return json({error:"Use the registered business email."},403);
       if(path==="/owner/send"){
         const r=await authPost(env,req,"/email-otp/send-verification-otp",{email,type:"sign-in"});
-        return r.ok?json({ok:true}):json({error:"Could not send code. Check auth configuration or retry."},400);
+        return r.ok?json({ok:true}):json({error:r.status===503?"Verification service could not be reached. Please retry.":"Verification service refused the request (status "+r.status+"). Please report this code."},r.status===503?503:400);
       }
       const otp=String(body.otp||"");if(!/^\d{4,10}$/.test(otp))return json({error:"Invalid code."},400);
       const r=await authPost(env,req,"/sign-in/email-otp",{email,otp});
@@ -61,10 +62,10 @@ export default {async fetch(req,env){
       // Never accept identity headers from public clients.
       const headers=new Headers(req.headers);
       for(const name of [...headers.keys()])if(name.startsWith("oai-authenticated-"))headers.delete(name);
-      const staff=/^(?:.*;\\s*)?ke_staff=/.test(req.headers.get("cookie")||"")||/(?:^|;\\s*)ke_staff=/.test(req.headers.get("cookie")||"");
+      const staff=/^(?:.*;\s*)?ke_staff=/.test(req.headers.get("cookie")||"")||/(?:^|;\s*)ke_staff=/.test(req.headers.get("cookie")||"");
       const user=staff?null:await ownerSession(req,sql,env);
       if(user){
-        headers.set("oai-authenticated-user-id",env.CRM_OWNER_ID);
+        headers.set("oai-authenticated-user-id",env.CRM_OWNER_ID.trim());
         headers.set("oai-authenticated-user-email",user.email);
         headers.set("oai-authenticated-user-full-name","Shaik Azeem");
         headers.delete("x-crm-portal");
