@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {api} from '../api.mjs';
-import {maySend,bindInvitation,resolveIdentity,invitationHash,adminAccount} from './access.mjs';
+import {maySend,bindInvitation,resolveIdentity,invitationHash,adminAccount,portalHeaders} from './access.mjs';
 
 const token='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaabbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
 const owner='test-workspace', email='manager@example.test';
@@ -81,5 +81,34 @@ test('individual staff password and scoped leads; finance and unauthorized edits
     db.prepare('UPDATE employees SET active=0 WHERE id=?').run(id);
     assert.equal((await api(request('state',{cookie}),e)).status,401);
   }
+  db.close();
+});
+
+test('employee portal cannot inherit an owner or admin session, even with mixed cookies',async()=>{
+  const db=database(),e=env(db);
+  const ownerIdentity={kind:'owner',account:owner,email:'owner@example.test',name:'Owner'};
+  const resolve=async()=>ownerIdentity;
+  const h=new Headers({'X-CRM-Portal':'sales','oai-authenticated-user-id':owner,'Cookie':'__Host-ke_owner=existing-owner-session; crm_employee=admin'});
+  const filtered=await portalHeaders(new Request(origin+'/api/state',{headers:h}),()=>{throw Error('Employee portal must not resolve a management session')});
+  assert.equal(filtered.has('oai-authenticated-user-id'),false);
+  assert.equal(filtered.get('cookie'),'');
+  assert.equal((await api(new Request(origin+'/api/state',{headers:filtered}),e)).status,401);
+  const credentials=await api(request('employees/caller/credentials',{account:owner,method:'POST',body:{username:'caller',password:'example-password-123'}}),e);
+  assert.equal(credentials.status,200);
+  const login=await api(request('login',{method:'POST',body:{username:'caller',password:'example-password-123'}}),e);
+  const staffCookie=login.headers.get('Set-Cookie').split(';')[0];
+  h.set('cookie','__Host-ke_owner=existing-owner-session; '+staffCookie);
+  const staffHeaders=await portalHeaders(new Request(origin+'/api/state',{headers:h}),resolve);
+  const state=await api(new Request(origin+'/api/state',{headers:staffHeaders}),e);
+  assert.equal(state.status,200);
+  const data=await state.json();
+  assert.equal(data.role,'telecaller');
+  assert.equal(data.canFinance,false);
+  assert.equal(data.leads.length,1);
+  assert.equal(data.leads[0].employeeId,'caller');
+  h.delete('x-crm-portal');
+  const managementHeaders=await portalHeaders(new Request(origin+'/api/state',{headers:h}),resolve);
+  assert.doesNotMatch(managementHeaders.get('cookie'),/ke_staff=/);
+  assert.equal((await (await api(new Request(origin+'/api/state',{headers:managementHeaders}),e)).json()).role,'manager');
   db.close();
 });
