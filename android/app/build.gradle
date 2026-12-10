@@ -3,10 +3,10 @@ android {
     namespace 'in.kingdomenterprises.crm'
     compileSdk 36
     defaultConfig {
-        applicationId 'in.kingdomenterprises.crm'
+        applicationId 'in.kingdomenterprises.crm.independent'
         minSdk 23
         targetSdk 36
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '2.0'
     }
 }
