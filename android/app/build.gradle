@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.10.1' }
+android {
+    namespace 'in.kingdomenterprises.crm'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'in.kingdomenterprises.crm'
+        minSdk 23
+        targetSdk 36
+        versionCode 3
+        versionName '1.2'
+    }
+}

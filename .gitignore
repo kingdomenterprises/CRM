@@ -1,0 +1,9 @@
+*.sqlite*
+*.db
+*.p12
+*.jks
+*.keystore
+.env*
+local.properties
+.gradle/
+build/
