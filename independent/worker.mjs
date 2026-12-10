@@ -6,7 +6,7 @@ const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{"Ca
 const cookieName="__Host-ke_owner";
 const cookie=(value,age)=>cookieName+"="+encodeURIComponent(value)+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+age;
 const readCookie=req=>{try{return decodeURIComponent(req.headers.get("cookie")?.match(/(?:^|;\s*)__Host-ke_owner=([^;]+)/)?.[1]||"")}catch{return ""}};
-const ownerEmail=()=> "kingdomenterpriseofficial@gmail.com";
+const ownerEmail=()=> "kingdomenterprisesofficial@gmail.com";
 const authBase="https://ep-spring-river-bitklq1k.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 function sameOrigin(req){
   return req.headers.get("origin")===new URL(req.url).origin && req.headers.get("sec-fetch-site")!=="cross-site";
