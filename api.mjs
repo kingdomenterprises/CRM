@@ -217,6 +217,7 @@ async function handle(request, env) {
   const admin = staff?.accessRole === "Administrator" ? staff : null;
   const member = admin ? null : staff;
   const owner = staff?.owner || account;
+  if (member && resource === "employees") reject(403,"Employee management is restricted to the owner and administrators.");
   if (financeRequest) {
     if (member) reject(403,"Finance is available to the owner and administrators.");
     return financeApi({db,request,owner,admin,account,parts}, {reject,readBody,clean,date,choice,json,digest});
