@@ -77,9 +77,9 @@ async function activate(db, request, account) {
   if (typeof token !== "string" || token.length !== 72) reject(403, "This access link is invalid.");
   const hash = await digest(token);
   const email = (request.headers.get("oai-authenticated-user-email") || "").trim().toLowerCase();
-  const row = await db.prepare("UPDATE employees SET account=?,invitationHash=NULL,invitationExpires=NULL WHERE invitationHash=? AND accessRole='Administrator' AND active=1 AND invitationExpires>? AND owner<>? RETURNING id")
-    .bind(account, hash, Date.now(), account).first();
-  if (!row) reject(403, "Open an unused link with the employee’s own ChatGPT account. Ask the manager for a new link if needed.");
+  const row = await db.prepare("UPDATE employees SET account=?,invitationHash=NULL,invitationExpires=NULL WHERE invitationHash=? AND accessRole='Administrator' AND active=1 AND invitationExpires>? AND owner<>? AND lower(email)=? RETURNING id")
+    .bind(account, hash, Date.now(), account, email).first();
+  if (!row) reject(403, "Open an unused link with the employee’s registered account. Ask the manager for a new link if needed.");
   return json({ok:true}, 200, {"Set-Cookie":"crm_employee=" + row.id + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000"});
 }
 const staffRolesFilter = " AND accessRole IN ('Salesman','Telecaller')";
@@ -241,10 +241,10 @@ async function handle(request, env) {
   if (staff) reject(403,"Only the workspace owner can grant administrator access.");
   if (resource==="employees" && parts.length===3 && action==="access" && method==="POST") {
     const token = crypto.randomUUID()+crypto.randomUUID();
-    const result = await db.prepare("UPDATE employees SET invitationHash=?,invitationExpires=?,account=NULL WHERE id=? AND owner=? AND active=1 AND accessRole='Administrator' RETURNING id")
+    const result = await db.prepare("UPDATE employees SET invitationHash=?,invitationExpires=?,account=NULL WHERE id=? AND owner=? AND active=1 AND accessRole='Administrator' AND email<>'' RETURNING id")
       .bind(await digest(token),Date.now()+invitationLifetime,id,owner).first();
     if (!result) reject(404,"Choose an active employee in your workspace.");
-    return json({url:url.origin+"/sales#access="+token});
+    return json({url:url.origin+"/owner/login#access="+token});
   }
   reject(404,"CRM endpoint not found.");
 }
