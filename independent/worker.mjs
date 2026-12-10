@@ -1,7 +1,7 @@
 import {neon} from '@neondatabase/serverless';
 import {api} from '../api.mjs';
 import {adapter} from './postgres.mjs';
-import {normalizeEmail,maySend,bindInvitation,resolveIdentity} from './access.mjs';
+import {normalizeEmail,maySend,bindInvitation,resolveIdentity,portalHeaders} from './access.mjs';
 
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{"Cache-Control":"no-store",...headers}});
 const cookieName="__Host-ke_owner";
@@ -21,11 +21,6 @@ const workspace=env=>env.CRM_OWNER_ID.trim();
 const queryFor=sql=>(text,args)=>sql.query(text,args);
 async function identity(req,sql,env){
   return resolveIdentity(queryFor(sql),workspace(env),ownerEmail(env),await verifiedUser(readCookie(req),sql));
-}
-function cleanPortalCookies(headers,adminId){
-  const values=(headers.get("cookie")||"").split(";").map(v=>v.trim()).filter(v=>v&&!v.startsWith("crm_employee="));
-  if(adminId)values.push("crm_employee="+adminId);
-  headers.set("cookie",values.join("; "));
 }
 function loginCookies(response,token){
   response.headers.append("Set-Cookie",cookie(token,token?86400:0));
@@ -80,20 +75,8 @@ export default {async fetch(req,env){
     }
     if(path.startsWith("/api/")){
       if(req.method!=="GET"&&!sameOrigin(req))return json({error:"Invalid request origin."},403);
-      // Never accept identity headers from public clients.
-      const headers=new Headers(req.headers);
-      for(const name of [...headers.keys()])if(name.startsWith("oai-authenticated-"))headers.delete(name);
-      const staff=/^(?:.*;\s*)?ke_staff=/.test(req.headers.get("cookie")||"")||/(?:^|;\s*)ke_staff=/.test(req.headers.get("cookie")||"");
-      const auth=staff?null:await identity(req,sql,env);
-      cleanPortalCookies(headers,auth?.kind==="administrator"?auth.employeeId:null);
-      headers.delete("x-crm-portal");
-      if(auth){
-        headers.set("oai-authenticated-user-id",auth.account);
-        headers.set("oai-authenticated-user-email",auth.email);
-        headers.set("oai-authenticated-user-full-name",encodeURIComponent(auth.name));
-        headers.set("oai-authenticated-user-full-name-encoding","percent-encoded-utf-8");
-        if(auth.kind==="administrator")headers.set("x-crm-portal","sales");
-      }
+      // Sales portal can authenticate only with its own staff session.
+      const headers=await portalHeaders(req,()=>identity(req,sql,env));
       if(path.replace(/\/$/,"")==="/api/session")return json({error:"Open your administrator invitation in the email login page."},410);
       const clean=new Request(req,{headers});
       const response=await api(clean,{DB:adapter(queryFor(sql))});
