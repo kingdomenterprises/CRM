@@ -60,6 +60,7 @@ export default {async fetch(req,env){
       let body;try{body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error()}catch{return json({error:"Invalid request."},400)}
       const email=normalizeEmail(body.email);
       const invite=typeof body.invite==="string"?body.invite:"";
+      if(email===ownerEmail(env)&&invite)return json({error:"The owner must sign in without an employee invitation."},403);
       const ownerLogin=email===ownerEmail(env)&&!invite;
       if(!ownerLogin&&!await maySend(queryFor(sql),workspace(env),email,invite))return json({error:"Use your registered email and an active administrator invitation."},403);
       if(path==="/owner/send"){
@@ -93,10 +94,10 @@ export default {async fetch(req,env){
         headers.set("oai-authenticated-user-full-name-encoding","percent-encoded-utf-8");
         if(auth.kind==="administrator")headers.set("x-crm-portal","sales");
       }
-      if(path==="/api/session")return json({error:"Open your administrator invitation in the email login page."},410);
+      if(path.replace(/\/$/,"")==="/api/session")return json({error:"Open your administrator invitation in the email login page."},410);
       const clean=new Request(req,{headers});
       const response=await api(clean,{DB:adapter(queryFor(sql))});
-      if(path==="/api/login"&&response.ok)response.headers.append("Set-Cookie",cookie("",0));
+      if(path.replace(/\/$/,"")==="/api/login"&&response.ok)response.headers.append("Set-Cookie",cookie("",0));
       return response;
     }
     if(path==="/"||path==="/index.html"){
