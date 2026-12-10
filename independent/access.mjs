@@ -31,3 +31,27 @@ export async function resolveIdentity(query,owner,ownerEmail,user){
   if(rows.length!==1)return null;
   return {kind:"administrator",account:adminAccount(user.id),employeeId:rows[0].id,name:rows[0].name,email:normalizeEmail(user.email)};
 }
+
+// Portal intent only narrows permissions. Client headers never confer identity.
+// The employee portal must never fall back to a previously signed-in manager.
+export async function portalHeaders(request,resolveAdmin){
+  const headers=new Headers(request.headers);
+  const staffPortal=headers.get("x-crm-portal")==="sales";
+  for(const key of [...headers.keys()])if(key.startsWith("oai-authenticated-"))headers.delete(key);
+  headers.delete("x-crm-portal");
+  const cookies=(headers.get("cookie")||"").split(";").map(v=>v.trim()).filter(v=>v&&!v.startsWith("crm_employee="));
+  const auth=staffPortal?null:await resolveAdmin();
+  const allowed=cookies.filter(v=>staffPortal?!v.startsWith("__Host-ke_owner="):!v.startsWith("ke_staff="));
+  if(auth){
+    headers.set("oai-authenticated-user-id",auth.account);
+    headers.set("oai-authenticated-user-email",auth.email);
+    headers.set("oai-authenticated-user-full-name",encodeURIComponent(auth.name));
+    headers.set("oai-authenticated-user-full-name-encoding","percent-encoded-utf-8");
+    if(auth.kind==="administrator"){
+      headers.set("x-crm-portal","sales");
+      allowed.push("crm_employee="+auth.employeeId);
+    }
+  }
+  headers.set("cookie",allowed.join("; "));
+  return headers;
+}
