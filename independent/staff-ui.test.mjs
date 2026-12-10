@@ -6,7 +6,7 @@ import {createContext,runInContext} from 'node:vm';
 test('staff management UI and navigation restricted to verified owner and administrators',async()=>{
   const script=readFileSync(new URL('../public/app.js',import.meta.url),'utf8').replace(/^boot\(\);$/m,'');
   const handlers={};
-  const ctx=createContext({location:{pathname:'/sales'},document:{querySelector:()=>({}),addEventListener:(name,fn)=>{handlers[name]=fn}},console});
+  const ctx=createContext({location:{pathname:'/'},document:{querySelector:()=>({}),addEventListener:(name,fn)=>{handlers[name]=fn}},console});
   runInContext(script,ctx);
   const setRole=(role,isStaff,isGuest)=>runInContext('live={...base,role:'+JSON.stringify(role)+'};dataset=live;sales='+isStaff+';guest='+isGuest+';',ctx);
   for(const role of ['manager','administrator']){
@@ -25,5 +25,27 @@ test('staff management UI and navigation restricted to verified owner and admini
     for(const action of ['employees','add-employee','employee:test','sales','credentials:test','access:test','issue:test']){
       await handlers.click({target:{closest:()=>({dataset:{action}})}});
     }
+  }
+});
+
+test('employee page rejects any owner or administrator state response before rendering',async()=>{
+  const script=readFileSync(new URL('../public/app.js',import.meta.url),'utf8').replace(/^boot\(\);$/m,'');
+  let role='manager';
+  const elements={};
+  const ctx=createContext({location:{pathname:'/sales'},document:{querySelector:key=>elements[key]??=( {} ),addEventListener:()=>{}},fetch:async()=>({ok:true,json:async()=>({role,employees:[],leads:[],canFinance:true})}),console});
+  runInContext(script,ctx);
+  for(const privileged of ['manager','administrator']){
+    role=privileged;
+    await assert.rejects(runInContext('reload()',ctx),/own employee username/);
+    assert.equal(runInContext('canManageStaff()',ctx),false);
+    assert.equal(runInContext('canBill()',ctx),false);
+    assert.equal(runInContext('live.role',ctx),undefined);
+  }
+  for(const staff of ['telecaller','salesman']){
+    role=staff;
+    await runInContext('reload()',ctx);
+    assert.equal(runInContext('live.role',ctx),staff);
+    assert.equal(runInContext('canManageStaff()',ctx),false);
+    assert.doesNotMatch(runInContext('sidebar()',ctx),/Employees|Staff access|Billing|All leads/);
   }
 });
