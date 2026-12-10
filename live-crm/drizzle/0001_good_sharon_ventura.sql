@@ -1,1 +1,0 @@
-ALTER TABLE `employees` ADD `accessRole` text DEFAULT 'Salesman' NOT NULL;
