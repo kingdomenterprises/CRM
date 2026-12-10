@@ -1,0 +1,11 @@
+name = "kingdom-enterprises-crm-independent"
+main = "independent/worker.mjs"
+compatibility_date = "2026-12-10"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+[secrets]
+required = ["DATABASE_URL", "NEON_AUTH_URL", "CRM_OWNER_EMAIL", "CRM_OWNER_ID"]
